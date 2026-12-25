@@ -119,6 +119,14 @@ test('registry dump merges new members and add-on roots', () => {
   assert.ok(!names(cat.complete('AddonT')).includes('AddonThing'));
 });
 
+test('Lua documents are registered for activation and providers', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.ok(pkg.activationEvents.includes('onLanguage:lua'));
+  const ext = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+  assert.match(ext, /\{ language: 'lua', scheme: 'file' \}/);
+  assert.match(ext, /\{ language: 'lua', scheme: 'untitled' \}/);
+});
+
 test('server [tlos] policy filters completion', () => {
   const p = Policy.parse([
     '[client]',

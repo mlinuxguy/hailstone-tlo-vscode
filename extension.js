@@ -175,6 +175,8 @@ function activate(context) {
   const selector = [
     { language: 'python', scheme: 'file' },
     { language: 'python', scheme: 'untitled' },
+    { language: 'lua', scheme: 'file' },
+    { language: 'lua', scheme: 'untitled' },
     { language: 'hailstonescript', scheme: 'file' },
     { language: 'hailstonescript', scheme: 'untitled' },
   ];

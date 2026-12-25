@@ -1,13 +1,18 @@
 # Hailstone TLO for VS Code
 
 VS Code completion and hover documentation for Hailstone top-level objects
-(TLOs) inside `${...}` strings, for Python scripts and Hailstone scripts
-(`.mac`, `.hscript`).
+(TLOs) inside `${...}` strings, for Python scripts, Lua scripts (`mq.parse`
+or `${...}` in strings) and Hailstone scripts (`.mac`, `.hscript`).
 
 ```python
 mq.parse("${Me.Level}")                   # completes Level, Levitate, ...
 mq.parse("${Target.Buff[1].}")            # completes Spell, Duration, ... (buffs inherit spell)
 mq.parse("${Me.Inventory[head].Item.}")   # completes Name, ID, ... (item chains)
+```
+
+```lua
+local level = mq.parse("${Me.Level}")     -- completes Level, Levitate, ...
+local buff = mq.parse("${Target.Buff[1].Duration}")
 ```
 
 The extension bundles a static catalogue generated from the Hailstone
@@ -43,10 +48,10 @@ needed.
    [Releases page](https://github.com/mlinuxguy/hailstone-tlo-vscode/releases).
 2. Install it with either:
    - **VS Code UI:** Extensions view → `...` menu → **Install from VSIX...** →
-     select `hailstone-tlo-0.2.0.vsix`.
+     select `hailstone-tlo-0.2.1.vsix`.
    - **Command line:**
      ```sh
-     code --install-extension hailstone-tlo-0.2.0.vsix --force
+     code --install-extension hailstone-tlo-0.2.1.vsix --force
      ```
      On Windows, `code` is usually
      `%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd`.
@@ -60,16 +65,17 @@ needed.
 
 Clone this repository, then either run `npm test` and package it with
 `npx @vscode/vsce package --allow-missing-repository --skip-license`, or copy
-the folder to `%USERPROFILE%\.vscode\extensions\hailstone.hailstone-tlo-0.2.0\`
+the folder to `%USERPROFILE%\.vscode\extensions\hailstone.hailstone-tlo-0.2.1\`
 and reload VS Code.
 
 ## Usage
 
-- Open a Python file (`.py`) or Hailstone script (`.mac`, `.hscript`).
-- Type `mq.parse("${` and start typing a TLO name. Suggestions appear as you
-  type; `Tab` accepts.
-- Or type `mq.parse("${")` and press `Ctrl+Space` inside the `${...}` path to
-  list the available roots.
+- Open a Python file (`.py`), Lua file (`.lua`) or Hailstone script (`.mac`,
+  `.hscript`).
+- Type `mq.parse("${` (or any string containing `${`) and start typing a TLO
+  name. Suggestions appear as you type; `Tab` accepts.
+- Or press `Ctrl+Space` inside an existing `${...}` path to list the available
+  roots.
 - Hover a finished `${...}` path to see what it yields.
 
 If Tab inserts a tab instead:
