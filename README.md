@@ -2,7 +2,8 @@
 
 VS Code completion and hover documentation for Hailstone top-level objects
 (TLOs) inside `${...}` strings, for Python scripts, Lua scripts (`mq.parse`
-or `${...}` in strings) and Hailstone scripts (`.mac`, `.hscript`).
+or `${...}` in strings, plus native `mq.TLO.…` chains) and Hailstone scripts
+(`.mac`, `.hscript`).
 
 ```python
 mq.parse("${Me.Level}")                   # completes Level, Levitate, ...
@@ -13,6 +14,8 @@ mq.parse("${Me.Inventory[head].Item.}")   # completes Name, ID, ... (item chains
 ```lua
 local level = mq.parse("${Me.Level}")     -- completes Level, Levitate, ...
 local buff = mq.parse("${Target.Buff[1].Duration}")
+local native = mq.TLO.Me.Level()          -- native Lua chains complete too
+local spell = mq.TLO.Target.Buff(1).Duration.TotalSeconds()
 ```
 
 The extension bundles a static catalogue generated from the Hailstone
@@ -26,6 +29,12 @@ documentation, so it works offline and does not need a running client.
   themselves.
 - **Hover** — hover a completed path such as `${Me.Level}` or
   `${Target.Buff[1].Duration}` to see its result type and documentation.
+- **Native Lua TLO chains** — in `.lua` files, `mq.TLO.` completes roots and
+  members with Lua syntax: indexing members insert as `Buff($1)`, value members
+  as `Level()`, and complex members stop so you can chain with `.`. Hover works
+  on `mq.TLO.Me.Level()` and `mq.TLO.Target.Buff(1).Duration` too. The shared
+  catalogue and `${...}` logic stay language-neutral; Lua syntax lives in a
+  separate adapter (`lib/lua-tlo.js`).
 - **Hailstone script highlighting** — registers `.mac` and `.hscript` with a
   minimal grammar for `#` comments, strings, `${...}` and numbers.
 - **Optional runtime registry dump** — point `hailstoneTlo.registryDump` at
@@ -48,10 +57,10 @@ needed.
    [Releases page](https://github.com/mlinuxguy/hailstone-tlo-vscode/releases).
 2. Install it with either:
    - **VS Code UI:** Extensions view → `...` menu → **Install from VSIX...** →
-     select `hailstone-tlo-0.2.1.vsix`.
+     select `hailstone-tlo-0.2.2.vsix`.
    - **Command line:**
      ```sh
-     code --install-extension hailstone-tlo-0.2.1.vsix --force
+     code --install-extension hailstone-tlo-0.2.2.vsix --force
      ```
      On Windows, `code` is usually
      `%LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd`.
@@ -65,7 +74,7 @@ needed.
 
 Clone this repository, then either run `npm test` and package it with
 `npx @vscode/vsce package --allow-missing-repository --skip-license`, or copy
-the folder to `%USERPROFILE%\.vscode\extensions\hailstone.hailstone-tlo-0.2.1\`
+the folder to `%USERPROFILE%\.vscode\extensions\hailstone.hailstone-tlo-0.2.2\`
 and reload VS Code.
 
 ## Usage
@@ -74,9 +83,12 @@ and reload VS Code.
   `.hscript`).
 - Type `mq.parse("${` (or any string containing `${`) and start typing a TLO
   name. Suggestions appear as you type; `Tab` accepts.
+- In Lua, type `mq.TLO.` and pick a root, then continue with `.` after members.
+  Indexed members insert `($1)` with the snippet cursor inside the parentheses.
 - Or press `Ctrl+Space` inside an existing `${...}` path to list the available
   roots.
-- Hover a finished `${...}` path to see what it yields.
+- Hover a finished `${...}` path (or a Lua `mq.TLO.…` chain) to see what it
+  yields.
 
 If Tab inserts a tab instead:
 
@@ -113,9 +125,11 @@ node --test test/tlo.test.js
 npx @vscode/vsce package --allow-missing-repository --skip-license
 ```
 
-The extension logic is in `lib/tlo.js` (no `vscode` import, so it is unit
-testable). `extension.js` wires completion and hover providers. `data/tlo.json`
-is the bundled catalogue.
+The language-neutral extension logic is in `lib/tlo.js` (no `vscode` import, so
+it is unit testable). `lib/lua-tlo.js` is a pure Lua adapter that translates
+native `mq.TLO.…` chains into the canonical form for `lib/tlo.js` and renders
+completion insertions in Lua syntax. `extension.js` wires completion and hover
+providers. `data/tlo.json` is the bundled catalogue.
 
 ### Updating the catalogue
 

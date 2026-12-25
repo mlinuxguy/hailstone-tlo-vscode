@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const { Catalog, Policy } = require('./lib/tlo');
+const luaTlo = require('./lib/lua-tlo');
 
 let baseCatalog = null;
 let catalog = null;
@@ -66,10 +67,20 @@ function loadPolicy() {
   }
 }
 
-/** TLO text being typed at `position`, or null when not inside ${...}. */
+/** TLO text being typed at `position`, or null when not inside one. */
 function tloAt(document, position) {
   const line = document.lineAt(position.line).text;
-  return Catalog.tloContextBefore(line.slice(0, position.character));
+  const braceText = Catalog.tloContextBefore(line.slice(0, position.character));
+  if (braceText !== null) return { kind: 'brace', text: braceText };
+  if (document.languageId !== 'lua') return null;
+  // Native Lua TLO chains (mq.TLO.Me.Level()) are scanned from the start of
+  // the document so multi-line comments and strings are respected.
+  const before = document.getText(
+    new vscode.Range(new vscode.Position(0, 0), position)
+  );
+  const lua = luaTlo.contextBefore(before);
+  if (!lua) return null;
+  return { kind: 'lua', text: lua.canonical, lua };
 }
 
 function rangeOfCurrentSegment(text) {
@@ -84,8 +95,10 @@ class TloCompletionProvider {
   }
 
   provideCompletionItems(document, position) {
-    const text = tloAt(document, position);
-    if (text === null) return undefined;
+    const ctx = tloAt(document, position);
+    if (ctx === null) return undefined;
+    if (ctx.kind === 'lua' && !ctx.lua.canComplete) return undefined;
+    const text = ctx.text;
     const cat = loadCatalog(this.context, false);
     const items = cat.complete(text, loadPolicy());
     if (!items.length) {
@@ -107,21 +120,31 @@ class TloCompletionProvider {
             : vscode.CompletionItemKind.Field
       );
       item.range = range;
-      item.insertText = it.name;
+      item.insertText = ctx.kind === 'lua'
+        ? new vscode.SnippetString(luaTlo.insertion(it))
+        : it.name;
       item.filterText = it.name;
       item.sortText = it.name;
       item.detail =
         it.kind === 'root'
           ? 'TLO  ->  ' + cat.describe(it.gives)
-          : (it.index ? 'member[n]  ->  ' : 'member  ->  ') + cat.describe(it.gives);
+          : (it.index
+              ? (ctx.kind === 'lua' ? 'member(...)  ->  ' : 'member[n]  ->  ')
+              : 'member  ->  ') + cat.describe(it.gives);
       const parts = [];
-      parts.push('**${' + it.path + '}**');
+      parts.push(ctx.kind === 'lua'
+        ? '**' + luaTlo.displayPath(ctx.lua, it) + '**'
+        : '**${' + it.path + '}**');
       parts.push('');
       parts.push(it.kind === 'root'
         ? 'Top-level object, gives ' + cat.describe(it.gives) + '.'
         : 'Member, gives ' + cat.describe(it.gives) + '.');
       if (it.index) parts.push('');
-      if (it.index) parts.push('Takes an index: `' + it.name + '[...]`.');
+      if (it.index) {
+        parts.push(ctx.kind === 'lua'
+          ? 'Takes an argument: `' + it.name + '(...)`.'
+          : 'Takes an index: `' + it.name + '[...]`.');
+      }
       if (it.doc) {
         parts.push('');
         parts.push(it.doc.replace(/`/g, '`'));
@@ -138,9 +161,9 @@ class TloHoverProvider {
   }
 
   provideHover(document, position) {
-    const text = tloAt(document, position);
-    if (text === null) return undefined;
-    // Only hover when the cursor sits on a complete chain, not mid-word.
+    const ctx = tloAt(document, position);
+    if (ctx === null) return undefined;
+    const text = ctx.text;
     // Only hover when the cursor is at the end of a token, not mid-word.
     const line = document.lineAt(position.line).text;
     const atEnd =
@@ -150,11 +173,14 @@ class TloHoverProvider {
     const cat = loadCatalog(this.context, false);
     const resolved = cat.resolveFull(text);
     if (!resolved) return undefined;
-    const parts = ['**${' + text + '}**', ''];
+    const title = ctx.kind === 'lua' ? ctx.lua.luaText : '${' + text + '}';
+    const parts = ['**' + title + '**', ''];
     if (resolved.last.member) {
       const m = resolved.last.member;
       parts.push(
-        (m.index ? 'Member[n]' : 'Member') +
+        (m.index
+          ? (ctx.kind === 'lua' ? 'Member(...)' : 'Member[n]')
+          : 'Member') +
           ' of `' + resolved.last.type + '`, gives ' +
           cat.describe(m.gives) + '.'
       );

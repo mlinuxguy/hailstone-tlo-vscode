@@ -1,8 +1,8 @@
 {
   "name": "hailstone-tlo",
   "displayName": "Hailstone TLO",
-  "description": "Completes Hailstone's top-level objects (${Me.Level}, ${Target.Name}, ...) inside string literals in Python, Lua and Hailstone scripts.",
-  "version": "0.2.1",
+  "description": "Completes Hailstone's top-level objects (${Me.Level}, mq.TLO.Me.Level(), ...) in Python, Lua and Hailstone scripts.",
+  "version": "0.2.2",
   "license": "MIT",
   "publisher": "hailstone",
   "repository": {

@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { Catalog, Policy } = require('../lib/tlo');
+const luaTlo = require('../lib/lua-tlo');
 
 const cat = Catalog.fromJson(
   fs.readFileSync(path.join(__dirname, '..', 'data', 'tlo.json'), 'utf8')
@@ -151,4 +152,93 @@ test('server [tlos] policy filters completion', () => {
   const permissive = Policy.parse('[tlos]\ndefault = allow\nblock = Zone\n');
   assert.ok(!names(cat.complete('Z', permissive)).includes('Zone'));
   assert.ok(names(cat.complete('M', permissive)).includes('Me'));
+});
+
+test('Lua TLO chain context maps to the canonical chain', () => {
+  const root = luaTlo.contextBefore('local x = mq.TLO.Tar');
+  assert.ok(root);
+  assert.strictEqual(root.canonical, 'Tar');
+  assert.strictEqual(root.prefix, 'mq.TLO.');
+  assert.strictEqual(root.root, true);
+  assert.strictEqual(root.canComplete, true);
+
+  const member = luaTlo.contextBefore('local x = mq.TLO.Me.Lev');
+  assert.strictEqual(member.canonical, 'Me.Lev');
+  assert.strictEqual(member.prefix, 'mq.TLO.Me.');
+  assert.strictEqual(member.luaText, 'mq.TLO.Me.Lev');
+
+  const emptyMember = luaTlo.contextBefore('mq.TLO.Me.');
+  assert.strictEqual(emptyMember.canonical, 'Me.');
+  assert.strictEqual(emptyMember.prefix, 'mq.TLO.Me.');
+  assert.strictEqual(emptyMember.canComplete, true);
+
+  const index = luaTlo.contextBefore('mq.TLO.Target.Buff(1).Dur');
+  assert.strictEqual(index.canonical, 'Target.Buff[arg].Dur');
+  assert.strictEqual(index.prefix, 'mq.TLO.Target.Buff(1).');
+  assert.strictEqual(index.luaText, 'mq.TLO.Target.Buff(1).Dur');
+
+  const quoted = luaTlo.contextBefore("mq.TLO.Spawn('npc radius 50').ID");
+  assert.strictEqual(quoted.canonical, 'Spawn[arg].ID');
+
+  const multi = luaTlo.contextBefore("mq.TLO.Select('a.b', tostring(('c)'))).");
+  assert.strictEqual(multi.canonical, 'Select[arg].');
+  assert.strictEqual(multi.canComplete, true);
+
+  const spaced = luaTlo.contextBefore('mq.TLO.Me\n  .Lev');
+  assert.strictEqual(spaced.canonical, 'Me.Lev');
+});
+
+test('Lua TLO chain ignores strings, comments and incomplete calls', () => {
+  assert.strictEqual(luaTlo.contextBefore('mq.TLO'), null);
+  assert.strictEqual(luaTlo.contextBefore('mq.TLO.Me.Buff('), null);
+  assert.strictEqual(luaTlo.contextBefore("mq.TLO.Spawn('npc"), null);
+  assert.strictEqual(luaTlo.contextBefore('mq.TLO.Me.Level()').canComplete, false);
+  assert.strictEqual(luaTlo.contextBefore('mq.TLO.Me.Level()').canonical, 'Me.Level');
+  assert.strictEqual(luaTlo.contextBefore('local s = "mq.TLO.Me.Lev"'), null);
+  assert.strictEqual(luaTlo.contextBefore('local s = "a\\"mq.TLO.Me.Lev"'), null);
+  assert.strictEqual(luaTlo.contextBefore('-- mq.TLO.Me.Lev'), null);
+  assert.strictEqual(luaTlo.contextBefore('--[[ mq.TLO.Me.Lev'), null);
+  assert.strictEqual(luaTlo.contextBefore('local s = [[mq.TLO.Me.Lev'), null);
+  assert.strictEqual(luaTlo.contextBefore('local s = [=[ mq.TLO.Me.Lev'), null);
+  // Closed comment/string before code on the same or next line is fine.
+  assert.strictEqual(luaTlo.contextBefore('--[[x]] mq.TLO.Me.Lev').canonical, 'Me.Lev');
+  assert.strictEqual(luaTlo.contextBefore('-- hi\nlocal x = mq.TLO.Me.Lev').canonical, 'Me.Lev');
+  assert.strictEqual(luaTlo.contextBefore('local s = "x" .. mq.TLO.Me.Lev').canonical, 'Me.Lev');
+  // A nested expression inside an argument keeps the inner chain.
+  assert.strictEqual(
+    luaTlo.contextBefore("mq.TLO.Select('a', mq.TLO.Me.Lev").canonical,
+    'Me.Lev'
+  );
+  // After the argument closes, the outer chain resumes.
+  assert.strictEqual(
+    luaTlo.contextBefore('mq.TLO.Spawn(mq.TLO.Me.Name()).Na').canonical,
+    'Spawn[arg].Na'
+  );
+});
+
+test('Lua TLO completion and hover use the shared catalogue', () => {
+  const ch = luaTlo.contextBefore('mq.TLO.Me.');
+  const items = cat.complete(ch.canonical);
+  assert.ok(names(items).includes('Level'));
+
+  const buff = luaTlo.contextBefore('mq.TLO.Target.Buff(1).');
+  const buffItems = cat.complete(buff.canonical);
+  assert.ok(names(buffItems).includes('Duration'));
+  assert.ok(cat.resolveFull('Target.Buff[arg].Duration'));
+
+  const spawn = luaTlo.contextBefore("mq.TLO.Spawn('npc radius 50').ID");
+  assert.ok(cat.resolveFull(spawn.canonical));
+
+  const level = items.find((i) => i.name === 'Level');
+  assert.strictEqual(luaTlo.insertion(level), 'Level()');
+  const buffMember = items.find((i) => i.name === 'Buff');
+  assert.ok(buffMember && buffMember.index);
+  assert.strictEqual(luaTlo.insertion(buffMember), 'Buff($1)');
+  const duration = buffItems.find((i) => i.name === 'Duration');
+  assert.strictEqual(luaTlo.insertion(duration), 'Duration');
+  assert.strictEqual(luaTlo.displayPath(ch, level), 'mq.TLO.Me.Level()');
+  assert.strictEqual(luaTlo.displayPath(ch, buffMember), 'mq.TLO.Me.Buff(...)');
+  const rootItem = cat.complete('Tar').find((i) => i.name === 'Target');
+  assert.strictEqual(luaTlo.insertion(rootItem), 'Target');
+  assert.strictEqual(luaTlo.displayPath(luaTlo.contextBefore('mq.TLO.Tar'), rootItem), 'mq.TLO.Target');
 });
